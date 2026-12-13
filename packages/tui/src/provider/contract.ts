@@ -49,6 +49,16 @@ export interface McodeRuntimeProviderView {
   readonly apiKeys?: readonly McodeProviderApiKey[];
 }
 
+/** The latest connection test of one key. */
+export interface McodeProviderApiKeyProbe {
+  readonly ok: boolean;
+  readonly status?: number;
+  readonly error?: string;
+  readonly ms?: number;
+  readonly modelId?: string;
+  readonly at: number;
+}
+
 /** One key of a BYOK provider as the runtime shows it (masked, with its in-memory rest). */
 export interface McodeProviderApiKey {
   readonly id: string;
@@ -56,6 +66,7 @@ export interface McodeProviderApiKey {
   readonly masked: string;
   readonly enabled: boolean;
   readonly rest?: { readonly reason: string; readonly until: number };
+  readonly lastProbe?: McodeProviderApiKeyProbe;
 }
 
 export interface McodeProviderView {
@@ -70,7 +81,7 @@ export interface McodeProviderView {
   readonly baseUrl?: string;
   readonly hasApiKey: boolean;
   readonly maskedApiKey?: string;
-  /** Present when the provider has more than one key; read-only here (edited in Desktop). */
+  /** The provider's keys, in the order the calls try them. Never a key value. */
   readonly apiKeys?: readonly McodeProviderApiKey[];
   readonly models: readonly McodeProviderModel[];
   readonly status?: McodeProviderStatus;
@@ -192,6 +203,8 @@ export interface McodeProviderRuntimePort {
     readonly maskedApiKey?: string;
     readonly rawApiKey?: string;
     readonly cachedStatus?: McodeProviderStatus;
+    /** The route's keys, in the order the calls try them. */
+    readonly apiKeys?: readonly McodeProviderApiKey[];
   }>;
   getMiniMaxModelSource(): Promise<McodeMiniMaxModelSource>;
   setMiniMaxModelSource(source: McodeMiniMaxModelSource): Promise<McodeMiniMaxModelSource>;
@@ -207,4 +220,38 @@ export interface McodeProviderRuntimePort {
   deleteUserModelProvider(providerId: string): Promise<void>;
   testUserModelProvider(providerId: string): Promise<McodeProviderTestResult>;
   testUserModel(providerId: string, modelId: string): Promise<McodeProviderTestResult>;
+  /**
+   * The keys of a provider, in the order the calls try them. A custom provider and the MiniMax
+   * API route are both addressed by their provider id.
+   */
+  listProviderApiKeys(providerId: string): Promise<readonly McodeProviderApiKey[]>;
+  addProviderApiKey(input: {
+    readonly providerId: string;
+    readonly apiKey: string;
+    readonly name?: string;
+    readonly enabled?: boolean;
+  }): Promise<readonly McodeProviderApiKey[]>;
+  removeProviderApiKey(input: {
+    readonly providerId: string;
+    readonly keyId: string;
+  }): Promise<readonly McodeProviderApiKey[]>;
+  setProviderApiKeyEnabled(input: {
+    readonly providerId: string;
+    readonly keyId: string;
+    readonly enabled: boolean;
+  }): Promise<readonly McodeProviderApiKey[]>;
+  setProviderApiKeyName(input: {
+    readonly providerId: string;
+    readonly keyId: string;
+    readonly name?: string;
+  }): Promise<readonly McodeProviderApiKey[]>;
+  testProviderApiKey(input: {
+    readonly providerId: string;
+    readonly keyId: string;
+    readonly modelId?: string;
+  }): Promise<McodeProviderApiKey>;
+  unrestProviderApiKey(input: {
+    readonly providerId: string;
+    readonly keyId: string;
+  }): Promise<McodeProviderApiKey>;
 }

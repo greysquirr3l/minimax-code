@@ -10,6 +10,7 @@ import {
   tuiColors as colors,
 } from '../../theme/runtime.js';
 import type {
+  McodeProviderApiKey,
   McodeProviderSnapshot,
   McodeProviderTestResult,
   McodeProviderView,
@@ -28,7 +29,13 @@ import { formatTuiActionFailure } from '../../../user-facing-failure.js';
 type ProviderManagerMode =
   | { readonly kind: 'list' }
   | { readonly kind: 'minimax-key'; readonly replacing: boolean }
-  | { readonly kind: 'confirm-delete'; readonly provider: McodeProviderView };
+  | { readonly kind: 'confirm-delete'; readonly provider: McodeProviderView }
+  | { readonly kind: 'keys'; readonly provider: McodeProviderView }
+  | {
+      readonly kind: 'confirm-key-remove';
+      readonly provider: McodeProviderView;
+      readonly keyId: string;
+    };
 
 export interface TuiProviderManagerOptions {
   snapshot: McodeProviderSnapshot;
@@ -41,6 +48,22 @@ export interface TuiProviderManagerOptions {
   onDelete?(providerId: string): Promise<void>;
   onSetMiniMaxApiKey(apiKey: string): Promise<void>;
   onSetMiniMaxSource(source: 'token_plan' | 'minimax_api_key'): Promise<void>;
+  /** The keys of a provider, in the order the calls try them. */
+  onListApiKeys?(providerId: string): Promise<readonly McodeProviderApiKey[]>;
+  /** Adds a key to a provider. */
+  onAddApiKey?(input: { providerId: string; apiKey: string }): Promise<void>;
+  /** Removes a key from a provider. */
+  onRemoveApiKey?(input: { providerId: string; keyId: string }): Promise<void>;
+  /** Enables or disables a key of a provider. */
+  onSetApiKeyEnabled?(input: {
+    providerId: string;
+    keyId: string;
+    enabled: boolean;
+  }): Promise<void>;
+  /** Labels a key of a provider. */
+  onRenameApiKey?(input: { providerId: string; keyId: string; name: string }): Promise<void>;
+  /** Tests one key of a provider. */
+  onTestApiKey?(input: { providerId: string; keyId: string }): Promise<void>;
   /** Starts the same sign-in flow as `/login`; absent when the host has no auth. */
   onReLogin?(): void;
   onCancel(): void;
@@ -53,6 +76,15 @@ export class TuiProviderManager implements Component, Focusable {
   private selectedIndex = 0;
   private mode: ProviderManagerMode = { kind: 'list' };
   private readonly secretInput = new Input({ mask: '•' });
+  /** The keys of the provider whose key list is open, and the highlighted one. */
+  private keyKeys: readonly McodeProviderApiKey[] = [];
+  private keyIndex = 0;
+  /** The key list waits for a value: a new key, or a new label. */
+  private keyPrompt?:
+    | { readonly kind: 'add' }
+    | { readonly kind: 'rename'; readonly keyId: string };
+  private readonly keySecretInput = new Input({ mask: '•' });
+  private readonly keyTextInput = new Input({ prompt: '' });
   private busy = false;
   private status?: { readonly tone: 'info' | 'error'; readonly text: string };
   private _focused = false;
@@ -64,6 +96,10 @@ export class TuiProviderManager implements Component, Focusable {
     this.selectedIndex = Math.max(0, activeIndex);
     this.secretInput.onSubmit = (value) => this.submitMiniMaxKey(value);
     this.secretInput.onEscape = () => this.exitMode();
+    this.keySecretInput.onSubmit = (value) => void this.submitNewKey(value);
+    this.keySecretInput.onEscape = () => this.cancelKeyPrompt();
+    this.keyTextInput.onSubmit = (value) => void this.submitKeyName(value);
+    this.keyTextInput.onEscape = () => this.cancelKeyPrompt();
   }
 
   get focused(): boolean {
@@ -84,6 +120,17 @@ export class TuiProviderManager implements Component, Focusable {
     if (this.mode.kind === 'minimax-key') {
       this.secretInput.handleInput(data);
       this.requestRender();
+      return;
+    }
+    if (this.mode.kind === 'keys') {
+      this.handleKeyInput(data);
+      return;
+    }
+    if (this.mode.kind === 'confirm-key-remove') {
+      // Only an explicit y removes a key.
+      if (data.toLowerCase() === 'y') {
+        void this.removeConfirmed(this.mode.provider, this.mode.keyId);
+      } else this.exitMode();
       return;
     }
     if (this.mode.kind === 'confirm-delete') {
@@ -114,11 +161,14 @@ export class TuiProviderManager implements Component, Focusable {
     else if (key === 't') void this.testSelected();
     else if (key === 'e') this.editSelected();
     else if (key === 'd') this.armDelete();
+    else if (key === 'k') void this.openKeyList();
     else if (key === ' ') void this.useSelected();
   }
 
   invalidate(): void {
     this.secretInput.invalidate();
+    this.keySecretInput.invalidate();
+    this.keyTextInput.invalidate();
     this.editor?.invalidate();
   }
 
@@ -127,6 +177,10 @@ export class TuiProviderManager implements Component, Focusable {
     this.editor?.dispose();
     this.secretInput.focused = false;
     this.secretInput.setValue('');
+    this.keySecretInput.focused = false;
+    this.keySecretInput.setValue('');
+    this.keyTextInput.focused = false;
+    this.keyTextInput.setValue('');
   }
 
   render(width: number): string[] {
@@ -138,7 +192,11 @@ export class TuiProviderManager implements Component, Focusable {
         ? this.renderMiniMaxKey(safeWidth)
         : this.mode.kind === 'confirm-delete'
           ? this.renderDeleteConfirmation(this.mode.provider, safeWidth)
-          : this.renderList(safeWidth);
+          : this.mode.kind === 'confirm-key-remove'
+            ? this.renderKeyRemoveConfirmation(safeWidth)
+            : this.mode.kind === 'keys'
+              ? this.renderKeyList(safeWidth)
+              : this.renderList(safeWidth);
     return lines.map((line) => truncateToWidth(line, safeWidth, chalk.hex(colors.dim)('…')));
   }
 
@@ -201,7 +259,7 @@ export class TuiProviderManager implements Component, Focusable {
         renderTuiActionHint(
           this.busy
             ? 'Working…'
-            : '↑↓ move · Space use · r refresh models · e edit · t test · d delete · Esc close',
+            : '↑↓ move · Space use · r refresh models · e edit · k keys · t test · d delete · Esc close',
         ),
         width,
       ),
@@ -551,8 +609,315 @@ export class TuiProviderManager implements Component, Focusable {
     }
   }
 
+  /** Opens the key list of the selected provider. */
+  private async openKeyList(): Promise<void> {
+    const provider = this.selectedProvider();
+    if (!provider) return;
+    if (provider.kind === 'codex-oauth' || provider.kind === 'minimax-oauth') {
+      this.setStatus('This source signs in; it has no API keys to manage.', 'info');
+      return;
+    }
+    const onListApiKeys = this.options.onListApiKeys;
+    if (!onListApiKeys) {
+      this.setStatus('API keys cannot be managed in this host.', 'info');
+      return;
+    }
+    await this.perform(async () => {
+      const keys = await onListApiKeys(provider.providerId);
+      if (this.disposed) return;
+      this.keyKeys = keys;
+      this.keyIndex = 0;
+      this.mode = { kind: 'keys', provider };
+      this.status = undefined;
+    });
+  }
+
+  private handleKeyInput(data: string): void {
+    if (this.keyPrompt) {
+      (this.keyPrompt.kind === 'add' ? this.keySecretInput : this.keyTextInput).handleInput(data);
+      this.requestRender();
+      return;
+    }
+    if (getKeybindings().matches(data, 'tui.select.cancel')) {
+      this.exitMode();
+      return;
+    }
+    if (matchesKey(data, Key.up)) {
+      this.moveKey(-1);
+      return;
+    }
+    if (matchesKey(data, Key.down)) {
+      this.moveKey(1);
+      return;
+    }
+    const key = data.toLowerCase();
+    if (key === 'a') this.startAddKey();
+    else if (key === 'n') this.startRenameKey();
+    else if (key === 'd') void this.toggleKeyEnabled();
+    else if (key === 'x') this.armKeyRemove();
+    else if (key === 't') void this.testKey();
+  }
+
+  private moveKey(delta: number): void {
+    this.keyIndex = Math.max(0, Math.min(this.keyKeys.length - 1, this.keyIndex + delta));
+    this.status = undefined;
+    this.requestRender();
+  }
+
+  private selectedKey(): McodeProviderApiKey | undefined {
+    return this.keyKeys[this.keyIndex];
+  }
+
+  private startAddKey(): void {
+    if (!this.options.onAddApiKey) {
+      this.setStatus('API keys cannot be managed in this host.', 'info');
+      return;
+    }
+    this.keyPrompt = { kind: 'add' };
+    this.keySecretInput.setValue('');
+    this.keySecretInput.moveCursorToEnd();
+    this.status = undefined;
+    this.syncFocus();
+    this.requestRender();
+  }
+
+  private startRenameKey(): void {
+    const key = this.selectedKey();
+    if (!key) {
+      this.setStatus('There is no key to rename.', 'info');
+      return;
+    }
+    if (!this.options.onRenameApiKey) {
+      this.setStatus('API keys cannot be managed in this host.', 'info');
+      return;
+    }
+    this.keyPrompt = { kind: 'rename', keyId: key.id };
+    this.keyTextInput.setValue(key.name ?? '');
+    this.keyTextInput.moveCursorToEnd();
+    this.status = undefined;
+    this.syncFocus();
+    this.requestRender();
+  }
+
+  private cancelKeyPrompt(): void {
+    this.keyPrompt = undefined;
+    this.keySecretInput.setValue('');
+    this.keyTextInput.setValue('');
+    this.syncFocus();
+    this.requestRender();
+  }
+
+  private async submitNewKey(value: string): Promise<void> {
+    const mode = this.mode;
+    const prompt = this.keyPrompt;
+    if (mode.kind !== 'keys' || prompt?.kind !== 'add') return;
+    const onAddApiKey = this.options.onAddApiKey;
+    if (!onAddApiKey) return;
+    const apiKey = value.trim();
+    if (!apiKey) {
+      this.setStatus('API key is required.', 'error');
+      return;
+    }
+    this.cancelKeyPrompt();
+    await this.perform(async () => {
+      await onAddApiKey({ providerId: mode.provider.providerId, apiKey });
+      if (this.disposed) return;
+      await this.reloadKeys(mode.provider, 'API key added.');
+    });
+  }
+
+  private async submitKeyName(value: string): Promise<void> {
+    const mode = this.mode;
+    const prompt = this.keyPrompt;
+    if (mode.kind !== 'keys' || prompt?.kind !== 'rename') return;
+    const onRenameApiKey = this.options.onRenameApiKey;
+    if (!onRenameApiKey) return;
+    this.cancelKeyPrompt();
+    await this.perform(async () => {
+      await onRenameApiKey({
+        providerId: mode.provider.providerId,
+        keyId: prompt.keyId,
+        name: value.trim(),
+      });
+      if (this.disposed) return;
+      await this.reloadKeys(mode.provider, 'API key renamed.');
+    });
+  }
+
+  /** Re-reads the key list of the open provider and keeps the highlight in range. */
+  private async reloadKeys(provider: McodeProviderView, message: string): Promise<void> {
+    const onListApiKeys = this.options.onListApiKeys;
+    if (!onListApiKeys) return;
+    const keys = await onListApiKeys(provider.providerId);
+    if (this.disposed) return;
+    this.keyKeys = keys;
+    this.keyIndex = Math.min(this.keyIndex, Math.max(0, keys.length - 1));
+    this.mode = { kind: 'keys', provider };
+    this.setStatus(message, 'info');
+  }
+
+  private async toggleKeyEnabled(): Promise<void> {
+    const mode = this.mode;
+    if (mode.kind !== 'keys') return;
+    const key = this.selectedKey();
+    const onSetApiKeyEnabled = this.options.onSetApiKeyEnabled;
+    if (!key) {
+      this.setStatus('There is no key to change.', 'info');
+      return;
+    }
+    if (!onSetApiKeyEnabled) {
+      this.setStatus('API keys cannot be managed in this host.', 'info');
+      return;
+    }
+    await this.perform(async () => {
+      await onSetApiKeyEnabled({
+        providerId: mode.provider.providerId,
+        keyId: key.id,
+        enabled: !key.enabled,
+      });
+      if (this.disposed) return;
+      await this.reloadKeys(
+        mode.provider,
+        key.enabled ? 'API key disabled.' : 'API key enabled.',
+      );
+    });
+  }
+
+  private async testKey(): Promise<void> {
+    const mode = this.mode;
+    if (mode.kind !== 'keys') return;
+    const key = this.selectedKey();
+    const onTestApiKey = this.options.onTestApiKey;
+    if (!key) {
+      this.setStatus('There is no key to test.', 'info');
+      return;
+    }
+    if (!onTestApiKey) {
+      this.setStatus('API keys cannot be tested in this host.', 'info');
+      return;
+    }
+    await this.perform(async () => {
+      await onTestApiKey({ providerId: mode.provider.providerId, keyId: key.id });
+      if (this.disposed) return;
+      await this.reloadKeys(mode.provider, 'API key tested.');
+    });
+  }
+
+  private armKeyRemove(): void {
+    const mode = this.mode;
+    if (mode.kind !== 'keys') return;
+    const key = this.selectedKey();
+    if (!key) {
+      this.setStatus('There is no key to remove.', 'info');
+      return;
+    }
+    if (!this.options.onRemoveApiKey) {
+      this.setStatus('API keys cannot be managed in this host.', 'info');
+      return;
+    }
+    this.mode = { kind: 'confirm-key-remove', provider: mode.provider, keyId: key.id };
+    this.status = undefined;
+    this.requestRender();
+  }
+
+  private async removeConfirmed(provider: McodeProviderView, keyId: string): Promise<void> {
+    const onRemoveApiKey = this.options.onRemoveApiKey;
+    this.mode = { kind: 'keys', provider };
+    if (!onRemoveApiKey) return;
+    await this.perform(async () => {
+      await onRemoveApiKey({ providerId: provider.providerId, keyId });
+      if (this.disposed) return;
+      await this.reloadKeys(provider, 'API key removed.');
+    });
+  }
+
+  private renderKeyList(width: number): string[] {
+    const mode = this.mode;
+    if (mode.kind !== 'keys') return [];
+    const lines = [
+      frameTop(width),
+      frameRow(
+        chalk.bold.hex(colors.signal)(`API keys · ${sanitizeTerminalText(mode.provider.name)}`),
+        width,
+      ),
+      frameRow(
+        chalk.hex(colors.muted)('Calls rotate between the enabled keys; a resting key waits.'),
+        width,
+      ),
+      frameDivider(width),
+    ];
+    if (this.keyKeys.length === 0) {
+      lines.push(frameRow(chalk.hex(colors.dim)('No API keys saved.'), width));
+    }
+    for (const [index, key] of this.keyKeys.entries()) {
+      const selected = index === this.keyIndex;
+      const label = key.name ?? key.masked;
+      const state = key.enabled ? 'enabled' : 'disabled';
+      const rest =
+        key.rest && key.rest.until > Date.now()
+          ? ` resting ${key.rest.reason} until ${new Date(key.rest.until).toISOString()}`
+          : '';
+      const probe = key.lastProbe ? (key.lastProbe.ok ? ' ✓' : ' ✗') : '';
+      const marker = selected ? chalk.bold.hex(colors.signal)('›') : ' ';
+      lines.push(
+        frameRow(
+          `${marker} ${sanitizeTerminalText(label)} · ${state}${rest}${probe}`,
+          width,
+        ),
+      );
+    }
+    lines.push(frameDivider(width));
+    if (this.keyPrompt?.kind === 'add') {
+      lines.push(frameRow(this.keySecretInput.render(Math.max(1, width - 8))[0] ?? '', width));
+    } else if (this.keyPrompt?.kind === 'rename') {
+      lines.push(frameRow(this.keyTextInput.render(Math.max(1, width - 8))[0] ?? '', width));
+    }
+    if (this.status) {
+      lines.push(
+        frameRow(
+          this.status.tone === 'error'
+            ? chalk.hex(colors.error)(`! ${this.status.text}`)
+            : chalk.hex(colors.accent)(`✓ ${this.status.text}`),
+          width,
+        ),
+      );
+    }
+    lines.push(
+      frameDivider(width),
+      frameRow(
+        renderTuiActionHint(
+          this.keyPrompt
+            ? 'Enter confirm · Esc cancel'
+            : '↑↓ move · a add · d enable/disable · x remove · t test · n rename · Esc back',
+        ),
+        width,
+      ),
+      frameBottom(width),
+    );
+    return lines;
+  }
+
+  private renderKeyRemoveConfirmation(width: number): string[] {
+    const mode = this.mode;
+    if (mode.kind !== 'confirm-key-remove') return [];
+    const key = this.keyKeys.find((entry) => entry.id === mode.keyId);
+    return [
+      frameTop(width),
+      frameRow(chalk.bold.hex(colors.warning)('Remove this API key?'), width),
+      frameRow(
+        chalk.hex(colors.muted)(sanitizeTerminalText(key?.name ?? key?.masked ?? mode.keyId)),
+        width,
+      ),
+      frameDivider(width),
+      frameRow(renderTuiActionHint('y remove · any other key cancel'), width),
+      frameBottom(width),
+    ];
+  }
   private exitMode(): void {
     this.mode = { kind: 'list' };
+    this.keyPrompt = undefined;
+    this.keySecretInput.setValue('');
+    this.keyTextInput.setValue('');
     this.status = undefined;
     this.syncFocus();
     this.requestRender();
@@ -565,6 +930,9 @@ export class TuiProviderManager implements Component, Focusable {
 
   private syncFocus(): void {
     this.secretInput.focused = this._focused && this.mode.kind === 'minimax-key' && !this.editor;
+    const prompt = this.mode.kind === 'keys' ? this.keyPrompt : undefined;
+    this.keySecretInput.focused = this._focused && prompt?.kind === 'add';
+    this.keyTextInput.focused = this._focused && prompt?.kind === 'rename';
     if (this.editor) this.editor.focused = this._focused;
   }
 
@@ -615,6 +983,9 @@ function providerDetail(provider: McodeProviderView): string {
     return 'Sign-in managed by /login · Space to use · e to sign in again';
   }
   if (provider.kind === 'minimax-api-key') {
+    if (provider.apiKeys && provider.apiKeys.length > 1) {
+      return `${providerKeys(provider)} · Space to use · k to manage · e to replace`;
+    }
     return provider.hasApiKey
       ? `${provider.maskedApiKey ?? 'key saved'} · Space to use · e to replace`
       : 'No API key saved · Space or e to add one';
@@ -627,7 +998,7 @@ function providerDetail(provider: McodeProviderView): string {
   ].join(' · ');
 }
 
-/** The saved key, or how many keys there are and how many rest (edited in Desktop). */
+/** The saved key, or how many keys there are and how many rest. */
 function providerKeys(provider: McodeProviderView, nowMs = Date.now()): string {
   const keys = provider.apiKeys;
   if (!keys || keys.length < 2)

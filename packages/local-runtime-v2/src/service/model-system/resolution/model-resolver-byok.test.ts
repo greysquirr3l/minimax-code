@@ -97,6 +97,38 @@ describe('MiniMax API BYOK planning', () => {
       }),
     ).toMatchObject({ contextWindow: 1_000_000, maxTokens: 40 });
   });
+
+  it('rotates between the enabled keys of the MiniMax API route', () => {
+    const plan = planMinimaxApiResolution({
+      byok: {
+        minimax_api: {
+          apiKey: 'sk-first',
+          apiKeys: [
+            { key: 'sk-first', enabled: true },
+            { key: 'sk-second', enabled: true },
+            { key: 'sk-third', enabled: false },
+          ],
+        },
+      },
+      providerConfig: undefined,
+      modelId: 'model',
+      catalog: FALLBACK_CATALOG,
+    });
+    expect(plan?.apiKey).toBe('sk-first');
+    expect(plan?.apiKeys?.providerKey).toBe('minimax_api');
+    expect(plan?.apiKeys?.keys.map((key) => key.value)).toEqual(['sk-first', 'sk-second']);
+  });
+
+  it('keeps a single key provider on the single-key plan', () => {
+    const plan = planMinimaxApiResolution({
+      byok: { minimax_api: { apiKey: 'sk-only' } },
+      providerConfig: undefined,
+      modelId: 'model',
+      catalog: FALLBACK_CATALOG,
+    });
+    expect(plan?.apiKey).toBe('sk-only');
+    expect(plan?.apiKeys).toBeUndefined();
+  });
 });
 
 describe('custom BYOK planning', () => {

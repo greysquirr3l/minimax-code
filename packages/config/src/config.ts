@@ -1295,6 +1295,22 @@ export interface MinimaxApiConfig {
   baseURL?: string;
   /** User-owned Context selections for the API route of the shared MiniMax catalog. */
   modelContextLimits?: Record<string, number>;
+  /**
+   * Several API keys for the MiniMax API route, in the order they are tried. `apiKey` always
+   * mirrors the first enabled key, so a reader that predates the list keeps working.
+   */
+  apiKeys?: MinimaxApiKeyConfig[];
+}
+
+/** One stored key of a BYOK provider: its value, an optional label, and whether it is used. */
+export interface MinimaxApiKeyConfig {
+  /** Stable identifier derived from the key value; older entries may omit it. */
+  id?: string;
+  name?: string;
+  /** Plaintext or a `${VAR}` reference, exactly as stored. */
+  key: string;
+  /** Absent means enabled. */
+  enabled?: boolean;
 }
 
 /**

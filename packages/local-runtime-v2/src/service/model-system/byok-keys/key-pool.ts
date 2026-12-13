@@ -40,6 +40,8 @@ export class ByokKeyPool {
   /** The last rest per key, kept after it ends so a repeat soon after doubles it. */
   private readonly history = new Map<string, RestEntry>();
   private readonly probes = new Map<string, ApiKeyProbeView>();
+  /** The key each provider handed out last, so the next pick continues the rotation. */
+  private readonly cursors = new Map<string, string>();
 
   constructor(readonly now: () => number = Date.now) {}
 
@@ -125,6 +127,7 @@ export class ByokKeyPool {
     for (const map of [this.rests, this.history, this.probes] as const) {
       for (const slot of [...map.keys()]) if (slot.startsWith(prefix)) map.delete(slot);
     }
+    this.cursors.delete(providerKey);
   }
 
   /** A key answered: whatever rest it had is over, and a later failure starts the doubling anew. */
@@ -143,9 +146,43 @@ export class ByokKeyPool {
     return this.probes.get(ByokKeyPool.slot(providerKey, keyId));
   }
 
-  /** The first key, in order, that is not resting. */
+  /**
+   * The next key that is not resting, in round-robin order: the one after the key this
+   * provider used last, wrapping around. The rotation is per provider, so one provider's
+   * traffic never moves another provider's cursor.
+   */
   pick<T extends { readonly id: string }>(providerKey: string, keys: readonly T[]): T | undefined {
-    return keys.find((key) => !this.resting(providerKey, key.id));
+    const next = this.nextHealthy(providerKey, keys);
+    if (next) this.rememberUsed(providerKey, next.id);
+    return next;
+  }
+
+  /**
+   * The key `pick` would hand out, without moving the rotation. A caller that shows the
+   * upcoming key (the credential a hook sees) reads it here, so it still names the key the
+   * call itself uses.
+   */
+  peek<T extends { readonly id: string }>(providerKey: string, keys: readonly T[]): T | undefined {
+    return this.nextHealthy(providerKey, keys);
+  }
+
+  /** The first key, in order, that is not resting, starting after the last one used. */
+  private nextHealthy<T extends { readonly id: string }>(
+    providerKey: string,
+    keys: readonly T[],
+  ): T | undefined {
+    const healthy = keys.filter((key) => !this.resting(providerKey, key.id));
+    if (healthy.length === 0) return undefined;
+    const last = this.cursors.get(providerKey);
+    // A cursor naming a key that now rests (or is gone) starts the rotation at the front.
+    const index = last === undefined ? -1 : healthy.findIndex((key) => key.id === last);
+    return healthy[(index + 1) % healthy.length];
+  }
+
+  /** The rotation cursor of a provider: the key it handed out last. */
+  private rememberUsed(providerKey: string, keyId: string): void {
+    this.bound(this.cursors);
+    this.cursors.set(providerKey, keyId);
   }
 
   /**

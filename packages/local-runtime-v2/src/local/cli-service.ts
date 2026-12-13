@@ -873,6 +873,83 @@ export class CliService {
     ).upsertMiniMaxApiKey(input);
   }
 
+  listProviderApiKeys(
+    input: Parameters<
+      NonNullable<LocalRuntimeApplication["modelProviders"]>["listApiKeys"]
+    >[0],
+  ) {
+    return this.requireCapability(
+      "modelProviders",
+      "Model Provider",
+    ).listApiKeys(input);
+  }
+
+  addProviderApiKey(
+    input: Parameters<
+      NonNullable<LocalRuntimeApplication["modelProviders"]>["addApiKey"]
+    >[0],
+  ) {
+    return this.requireCapability(
+      "modelProviders",
+      "Model Provider",
+    ).addApiKey(input);
+  }
+
+  removeProviderApiKey(
+    input: Parameters<
+      NonNullable<LocalRuntimeApplication["modelProviders"]>["removeApiKey"]
+    >[0],
+  ) {
+    return this.requireCapability(
+      "modelProviders",
+      "Model Provider",
+    ).removeApiKey(input);
+  }
+
+  setProviderApiKeyEnabled(
+    input: Parameters<
+      NonNullable<LocalRuntimeApplication["modelProviders"]>["setApiKeyEnabled"]
+    >[0],
+  ) {
+    return this.requireCapability(
+      "modelProviders",
+      "Model Provider",
+    ).setApiKeyEnabled(input);
+  }
+
+  setProviderApiKeyName(
+    input: Parameters<
+      NonNullable<LocalRuntimeApplication["modelProviders"]>["setApiKeyName"]
+    >[0],
+  ) {
+    return this.requireCapability(
+      "modelProviders",
+      "Model Provider",
+    ).setApiKeyName(input);
+  }
+
+  testProviderApiKey(
+    input: Parameters<
+      NonNullable<LocalRuntimeApplication["modelProviders"]>["testApiKey"]
+    >[0],
+  ) {
+    return this.requireCapability(
+      "modelProviders",
+      "Model Provider",
+    ).testApiKey(input);
+  }
+
+  unrestProviderApiKey(
+    input: Parameters<
+      NonNullable<LocalRuntimeApplication["modelProviders"]>["unrestApiKey"]
+    >[0],
+  ) {
+    return this.requireCapability(
+      "modelProviders",
+      "Model Provider",
+    ).unrestApiKey(input);
+  }
+
   createUserModelProvider(
     input: Parameters<
       NonNullable<LocalRuntimeApplication["modelProviders"]>["create"]

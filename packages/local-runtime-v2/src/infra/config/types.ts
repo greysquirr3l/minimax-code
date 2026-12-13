@@ -56,6 +56,13 @@ export interface LocalMinimaxApiConfig {
   apiKey?: string;
   baseURL?: string;
   modelContextLimits?: Record<string, number>;
+  /** Several API keys for the MiniMax API route, in the order they are tried. */
+  apiKeys?: {
+    readonly id?: string;
+    readonly name?: string;
+    readonly key: string;
+    readonly enabled?: boolean;
+  }[];
 }
 
 /**

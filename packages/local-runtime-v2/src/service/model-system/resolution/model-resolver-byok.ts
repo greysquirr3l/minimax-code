@@ -11,7 +11,12 @@ import type {
 } from '../contracts.js';
 import { formatModelKey, parseSourceQualifiedModelKey } from './model-key.js';
 import { mergeProviderHeaders } from '../connectivity/provider-request.js';
-import { enabledApiKeys, resolveApiKeyValue } from '../byok-keys/key-list.js';
+import {
+  enabledApiKeys,
+  enabledMinimaxApiKeys,
+  resolveApiKeyValue,
+  type StoredApiKey,
+} from '../byok-keys/key-list.js';
 import type { ByokCallKey } from '../byok-keys/key-lifecycle.js';
 import {
   isModelProviderApi,
@@ -66,11 +71,19 @@ export function planMinimaxApiResolution(input: {
 }): ByokResolutionPlan | undefined {
   const config = input.byok?.minimax_api;
   if (!config) return undefined;
-  const apiKey = resolveProviderCredential({
-    field: 'minimax_api.apiKey',
-    provider: MINIMAX_API_PROVIDER_ID,
-    value: config.apiKey,
-  });
+  // Several enabled keys: the call rotates between them, like a custom BYOK provider.
+  const keys = resolveKeyValues(
+    enabledMinimaxApiKeys(config),
+    MINIMAX_API_PROVIDER_ID,
+    'minimax_api.apiKeys',
+  );
+  const apiKey =
+    keys[0]?.value ??
+    resolveProviderCredential({
+      field: 'minimax_api.apiKey',
+      provider: MINIMAX_API_PROVIDER_ID,
+      value: config.apiKey,
+    });
   if (!apiKey) {
     throw new Error('LocalModelResolver: minimax_api apiKey is not configured.');
   }
@@ -81,6 +94,7 @@ export function planMinimaxApiResolution(input: {
     provider: MINIMAX_API_PROVIDER_ID,
     api: 'anthropic-messages',
     apiKey,
+    ...(keys.length > 1 ? { apiKeys: { providerKey: MINIMAX_API_PROVIDER_ID, keys } } : {}),
     baseUrl: config.baseURL?.trim() || defaultMinimaxApiBaseUrl(),
     contextWindow:
       catalogModel?.limit?.context ??
@@ -162,7 +176,9 @@ function resolveCustomProviderCredentials(
 ): Pick<ByokResolutionPlan, 'apiKey' | 'authProvider' | 'runtimeProvider' | 'baseUrl' | 'apiKeys'> {
   const authProvider =
     config.kind === 'oauth' || config.options?.authMode === 'oauth' ? input.providerKey : undefined;
-  const keys = authProvider ? [] : resolveEnabledApiKeys(config, input.provider);
+  const keys = authProvider
+    ? []
+    : resolveKeyValues(enabledApiKeys(config), input.provider, 'custom_provider options.apiKeys');
   const apiKey = keys[0]?.value ?? configuredApiKey(config, input.provider);
   if (!apiKey && !authProvider) {
     throw new Error(`LocalModelResolver: api_key not configured for provider "${input.provider}".`);
@@ -195,12 +211,16 @@ function configuredApiKey(config: LocalCustomProviderConfig, provider: string): 
  * The enabled keys whose value resolves. A key whose `${VAR}` is unset is skipped while another
  * resolves; when none does, the first error stands, as for a single key.
  */
-function resolveEnabledApiKeys(config: LocalCustomProviderConfig, provider: string): ByokCallKey[] {
+function resolveKeyValues(
+  stored: readonly StoredApiKey[],
+  provider: string,
+  field: string,
+): ByokCallKey[] {
   const keys: ByokCallKey[] = [];
   let firstError: unknown;
-  for (const key of enabledApiKeys(config)) {
+  for (const key of stored) {
     try {
-      const value = resolveApiKeyValue(key, provider)?.trim();
+      const value = resolveApiKeyValue(key, provider, field)?.trim();
       if (value) keys.push({ id: key.id, value });
     } catch (error) {
       firstError ??= error;

@@ -34,6 +34,7 @@ import type {
   McodeCodexOAuthLoginOptions,
   McodeCodexOAuthStatus,
   McodeMiniMaxModelSource,
+  McodeProviderApiKey,
   McodeProviderTemplate,
   McodeProviderTestResult,
   McodeRuntimeProviderView,
@@ -263,6 +264,73 @@ export class TuiProductAccess {
     await this.context
       .service("provider.minimax.upsert")
       .upsertMiniMaxApiKey(input);
+  }
+
+  async listProviderApiKeys(
+    providerId: string,
+  ): Promise<readonly McodeProviderApiKey[]> {
+    return (await this.context
+      .service("provider.keys.list")
+      .listProviderApiKeys({ providerId })) as unknown as readonly McodeProviderApiKey[];
+  }
+
+  async addProviderApiKey(input: {
+    readonly providerId: string;
+    readonly apiKey: string;
+    readonly name?: string;
+    readonly enabled?: boolean;
+  }): Promise<readonly McodeProviderApiKey[]> {
+    return (await this.context
+      .service("provider.keys.add")
+      .addProviderApiKey(input)) as unknown as readonly McodeProviderApiKey[];
+  }
+
+  async removeProviderApiKey(input: {
+    readonly providerId: string;
+    readonly keyId: string;
+  }): Promise<readonly McodeProviderApiKey[]> {
+    return (await this.context
+      .service("provider.keys.remove")
+      .removeProviderApiKey(input)) as unknown as readonly McodeProviderApiKey[];
+  }
+
+  async setProviderApiKeyEnabled(input: {
+    readonly providerId: string;
+    readonly keyId: string;
+    readonly enabled: boolean;
+  }): Promise<readonly McodeProviderApiKey[]> {
+    return (await this.context
+      .service("provider.keys.enable")
+      .setProviderApiKeyEnabled(input)) as unknown as readonly McodeProviderApiKey[];
+  }
+
+  async setProviderApiKeyName(input: {
+    readonly providerId: string;
+    readonly keyId: string;
+    readonly name?: string;
+  }): Promise<readonly McodeProviderApiKey[]> {
+    return (await this.context
+      .service("provider.keys.rename")
+      .setProviderApiKeyName(input)) as unknown as readonly McodeProviderApiKey[];
+  }
+
+  async testProviderApiKey(input: {
+    readonly providerId: string;
+    readonly keyId: string;
+    readonly modelId?: string;
+  }): Promise<McodeProviderApiKey> {
+    return (await this.context
+      .service("provider.keys.test")
+      .testProviderApiKey(input)) as unknown as McodeProviderApiKey;
+  }
+
+  async unrestProviderApiKey(input: {
+    readonly providerId: string;
+    readonly keyId: string;
+  }): Promise<McodeProviderApiKey> {
+    return (await this.context
+      .service("provider.keys.unrest")
+      .unrestProviderApiKey(input)) as unknown as McodeProviderApiKey;
   }
 
   async createUserModelProvider(

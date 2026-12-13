@@ -15,6 +15,7 @@ import { restrictConfigFileSync, writePrivateConfigFileSync } from './private-co
 
 import type {
   CustomProvidersConfig,
+  MinimaxApiKeyConfig,
   ModelConfig,
   MinimaxApiConfig,
   ModelsConfig,
@@ -29,7 +30,33 @@ export function parseMinimaxApiConfig(raw: unknown): MinimaxApiConfig | undefine
   if (typeof obj.baseURL === 'string') parsed.baseURL = obj.baseURL;
   const modelContextLimits = parseModelContextLimits(obj.modelContextLimits);
   if (modelContextLimits) parsed.modelContextLimits = modelContextLimits;
+  const apiKeys = parseApiKeyList(obj.apiKeys);
+  if (apiKeys) parsed.apiKeys = apiKeys;
   return Object.keys(parsed).length > 0 ? parsed : undefined;
+}
+
+/**
+ * The stored key list of a BYOK provider. Malformed entries are dropped rather than failing the
+ * whole config: one bad key must not cost the user every other one.
+ */
+function parseApiKeyList(raw: unknown): MinimaxApiKeyConfig[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const keys: MinimaxApiKeyConfig[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const entry = item as Record<string, unknown>;
+    const key = typeof entry.key === 'string' ? entry.key.trim() : '';
+    if (!key) continue;
+    const name = typeof entry.name === 'string' ? entry.name.trim() : '';
+    const id = typeof entry.id === 'string' ? entry.id.trim() : '';
+    keys.push({
+      key,
+      ...(id ? { id } : {}),
+      ...(name ? { name } : {}),
+      ...(entry.enabled === false ? { enabled: false } : {}),
+    });
+  }
+  return keys.length > 0 ? keys : undefined;
 }
 
 export function parseModelContextLimits(raw: unknown): Record<string, number> | undefined {

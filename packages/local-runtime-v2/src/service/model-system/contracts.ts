@@ -101,6 +101,20 @@ export interface LocalMinimaxApiConfig {
   apiKey?: string;
   baseURL?: string;
   modelContextLimits?: Record<string, number>;
+  /**
+   * Several API keys for the MiniMax API route, in the order they are tried. `apiKey` mirrors
+   * the first enabled key, so a reader that predates the list keeps working.
+   */
+  apiKeys?: LocalStoredApiKey[];
+}
+
+/** One stored key of a BYOK provider: its value, an optional label, and whether it is used. */
+export interface LocalStoredApiKey {
+  readonly id?: string;
+  readonly name?: string;
+  /** Plaintext or a `${VAR}` reference, exactly as stored. */
+  readonly key: string;
+  readonly enabled?: boolean;
 }
 
 export interface LocalCustomProviderConfig extends LocalProviderConfig {

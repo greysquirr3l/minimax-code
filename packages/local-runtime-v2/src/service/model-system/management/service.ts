@@ -20,8 +20,17 @@ import {
   testUserModelApiKey as testUserModelApiKeyOperation,
   unrestUserModelApiKey as unrestUserModelApiKeyOperation,
 } from '../byok-keys/operations.js';
+import {
+  addProviderApiKey as addProviderApiKeyOperation,
+  listProviderApiKeys as listProviderApiKeysOperation,
+  removeProviderApiKey as removeProviderApiKeyOperation,
+  setProviderApiKeyEnabled as setProviderApiKeyEnabledOperation,
+  setProviderApiKeyName as setProviderApiKeyNameOperation,
+  testProviderApiKey as testProviderApiKeyOperation,
+  unrestProviderApiKey as unrestProviderApiKeyOperation,
+} from '../byok-keys/key-management.js';
 import type { ApiKeyProbeView } from '../byok-keys/key-pool.js';
-import { readApiKeys } from '../byok-keys/key-list.js';
+import { readApiKeys, readMinimaxApiKeys } from '../byok-keys/key-list.js';
 import { customProviderViewOptions } from './service-helpers.js';
 import { parseProviderId } from '../resolution/model-key.js';
 import {
@@ -115,7 +124,13 @@ export class LocalModelProviderService {
   revealModelProviderApiKey(input: { providerId: string; keyId?: string }): string {
     const config = this.context.deps.configGetter();
     if (input.providerId === MINIMAX_API_PROVIDER_ID) {
-      const apiKey = config.minimax_api?.apiKey;
+      const keys = readMinimaxApiKeys(config.minimax_api);
+      const apiKey = input.keyId
+        ? keys.find((key) => key.id === input.keyId)?.key
+        : (keys[0]?.key ?? config.minimax_api?.apiKey);
+      if (input.keyId && !apiKey) {
+        throw new LocalModelProviderError(404, 'API key not found', 'API_KEY_NOT_FOUND');
+      }
       if (!apiKey?.trim()) {
         throw new LocalModelProviderError(400, 'MiniMax API key is not configured', 'NO_API_KEY');
       }
@@ -231,6 +246,64 @@ export class LocalModelProviderService {
 
   unrestUserModelApiKey(input: { providerId: string; keyId: string }): ApiKeyView {
     return unrestUserModelApiKeyOperation(this.context, input);
+  }
+
+  /**
+   * Every key of a provider, in the order the calls try them; never a key value. Works for a
+   * custom provider and for the MiniMax API route alike.
+   */
+  listProviderApiKeys(input: { providerId: string }): ApiKeyView[] {
+    return listProviderApiKeysOperation(this.context, input);
+  }
+
+  /** Adds a key to a provider's list. */
+  async addProviderApiKey(input: {
+    providerId: string;
+    key: string;
+    name?: string;
+    enabled?: boolean;
+  }): Promise<ApiKeyView[]> {
+    return addProviderApiKeyOperation(this.context, input);
+  }
+
+  /** Removes a key from a provider's list. */
+  async removeProviderApiKey(input: {
+    providerId: string;
+    keyId: string;
+  }): Promise<ApiKeyView[]> {
+    return removeProviderApiKeyOperation(this.context, input);
+  }
+
+  /** Enables or disables a key of a provider. */
+  async setProviderApiKeyEnabled(input: {
+    providerId: string;
+    keyId: string;
+    enabled: boolean;
+  }): Promise<ApiKeyView[]> {
+    return setProviderApiKeyEnabledOperation(this.context, input);
+  }
+
+  /** Renames a key of a provider. */
+  async setProviderApiKeyName(input: {
+    providerId: string;
+    keyId: string;
+    name?: string;
+  }): Promise<ApiKeyView[]> {
+    return setProviderApiKeyNameOperation(this.context, input);
+  }
+
+  /** Tests one saved key of a provider and remembers only its latest result. */
+  async testProviderApiKey(input: {
+    providerId: string;
+    keyId: string;
+    modelId?: string;
+  }): Promise<ApiKeyView> {
+    return testProviderApiKeyOperation(this.context, input);
+  }
+
+  /** "Retry now": the key's rest and its latest test are cleared. */
+  unrestProviderApiKey(input: { providerId: string; keyId: string }): ApiKeyView {
+    return unrestProviderApiKeyOperation(this.context, input);
   }
 
   async saveUserModelProviderCandidate(input: {

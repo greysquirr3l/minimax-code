@@ -9,11 +9,13 @@ import {
   parseSourceQualifiedModelKey,
 } from '../resolution/model-key.js';
 import { isApiKeyProvider } from '../provider-identity.js';
-import { maskApiKey, readApiKeys, type StoredApiKey } from '../byok-keys/key-list.js';
+import { readApiKeys, readMinimaxApiKeys } from '../byok-keys/key-list.js';
+import { apiKeyView } from '../byok-keys/key-view.js';
 import { sharedByokKeyPool, type ByokKeyPool } from '../byok-keys/key-pool.js';
 import type {
   ApiKeyView,
   LocalCustomProviderConfig,
+  LocalMinimaxApiConfig,
   LocalModelConfig,
   LocalProviderConfig,
   LocalRuntimeConfig,
@@ -110,8 +112,9 @@ export function buildBuiltinProviderView(
 export function buildMinimaxProviderView(
   config: LocalRuntimeConfig,
   cache: ModelCacheData,
+  viewOptions: CustomProviderViewOptions = {},
 ): ModelProviderView {
-  const credential = credentialViewFields(config.minimax_api, MINIMAX_API_PROVIDER_ID);
+  const credential = minimaxCredentialFields(config.minimax_api, viewOptions);
   return {
     providerId: MINIMAX_API_PROVIDER_ID,
     name: MINIMAX_API_PROVIDER_NAME,
@@ -196,17 +199,25 @@ function externalAccessFields(
   return credentialViewFields(provider.options, providerId);
 }
 
-function apiKeyView(pool: ByokKeyPool, providerKey: string, key: StoredApiKey): ApiKeyView {
-  const rest = pool.rest(providerKey, key.id);
-  const lastProbe = pool.lastProbe(providerKey, key.id);
-  return {
-    id: key.id,
-    ...(key.name ? { name: key.name } : {}),
-    masked: maskApiKey(key),
-    enabled: key.enabled,
-    ...(rest ? { rest } : {}),
-    ...(lastProbe ? { lastProbe } : {}),
-  };
+
+/**
+ * The MiniMax API route's credential fields. Its keys sit beside `apiKey` rather than under
+ * `options`, so they are read from their own tree.
+ */
+function minimaxCredentialFields(
+  config: LocalMinimaxApiConfig | undefined,
+  viewOptions: CustomProviderViewOptions,
+): ReturnType<typeof credentialViewFields> & { apiKeys?: ApiKeyView[] } {
+  const keys = readMinimaxApiKeys(config);
+  if (keys.length > 0) {
+    const pool = viewOptions.byokKeyPool ?? sharedByokKeyPool();
+    const first = keys.find((key) => key.enabled);
+    return {
+      ...credentialViewFields(first ? { apiKey: first.key } : undefined, MINIMAX_API_PROVIDER_ID),
+      apiKeys: keys.map((key) => apiKeyView(pool, MINIMAX_API_PROVIDER_ID, key)),
+    };
+  }
+  return credentialViewFields(config, MINIMAX_API_PROVIDER_ID);
 }
 
 function providerModelEntries(

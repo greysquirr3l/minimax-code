@@ -77,7 +77,7 @@ function requireDraftKey(
   return { key, value };
 }
 
-function probeView(
+export function probeView(
   result: { readonly ok: boolean; readonly errorCode?: string; readonly errorMessage?: string },
   facts: { readonly ms: number; readonly modelId: string; readonly at: number },
 ): ApiKeyProbeView {

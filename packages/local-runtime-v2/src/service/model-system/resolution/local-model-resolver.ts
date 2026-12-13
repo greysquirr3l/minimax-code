@@ -198,8 +198,9 @@ export class LocalModelResolver implements LocalModelResolverLike {
   }
 
   /**
-   * Several enabled keys: the call picks one per request. The first key not resting stands in
-   * for hooks that read `apiKey` outside the call.
+   * Several enabled keys: the call picks one per request. The key the rotation is about to hand
+   * out stands in for hooks that read `apiKey` outside the call. It is peeked, not picked, so the
+   * call itself still gets that key instead of the one after it.
    */
   private withApiKeys(
     resolved: LocalResolvedModelConfig,
@@ -207,7 +208,7 @@ export class LocalModelResolver implements LocalModelResolverLike {
     providerName: string,
   ): LocalResolvedModelConfig {
     const pool = this.options.byokKeyPool ?? sharedByokKeyPool();
-    const first = pool.pick(apiKeys.providerKey, apiKeys.keys);
+    const first = pool.peek(apiKeys.providerKey, apiKeys.keys);
     return {
       ...resolved,
       ...(first ? { apiKey: first.value } : {}),
