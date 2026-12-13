@@ -50,6 +50,10 @@ export interface CreateTuiAppOptions extends TuiUpdateOptions {
   /** Saved theme selection, e.g. `aurora` or `aurora/dark`. */
   theme?: string;
   persistTheme?: (theme: string) => void;
+  /** Whether the TUI claims the daily MiniMax reward at startup; absent means on. */
+  readAutoCheckin?: () => boolean;
+  /** Saves the automatic check-in preference and returns the stored value. */
+  writeAutoCheckin?: (enabled: boolean) => boolean;
   runtimeLogDirectory?: string;
   resolveAttachment?: (
     reference: string,
@@ -121,6 +125,8 @@ export interface TuiApp {
   continueLatestSession(): Promise<boolean>;
   /** Internal startup chrome shown while the embedded Runtime is initializing. */
   setStartupStatus(status?: string): void;
+  /** Appends a startup notice to the Transcript, such as the daily check-in result. */
+  appendStartupNotice(content: string): void;
   submit(input: string): Promise<void>;
   /** Exposed for integration tests that submit with an explicit seed. */
   commandFlow: TuiCommandFlow;

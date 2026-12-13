@@ -760,6 +760,14 @@ export function createTuiApp(options: CreateTuiAppOptions): TuiApp {
     surfaceHost,
     showTasks: () => delegationFlow.showTasks(),
     persistTuiMode: options.persistTuiMode,
+    ...(options.readAutoCheckin && options.writeAutoCheckin
+      ? {
+          dailyCheckinSetting: {
+            read: () => options.readAutoCheckin!(),
+            write: (enabled: boolean) => options.writeAutoCheckin!(enabled),
+          },
+        }
+      : {}),
     showStatusLine: () =>
       showTuiStatusLineSetup({
         statusLine: status,
@@ -1130,6 +1138,9 @@ export function createTuiApp(options: CreateTuiAppOptions): TuiApp {
     setStartupStatus(message) {
       chromeFlow?.setStartupHint(message);
       updateChromeAndRequestRender();
+    },
+    appendStartupNotice: (content: string) => {
+      appendLocalCell(content, 'final-summary');
     },
     submit: (input) => commandFlow.submit(input).then(() => undefined),
     /** Exposed for integration tests that submit with an explicit seed. */

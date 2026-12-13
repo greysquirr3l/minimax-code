@@ -3,8 +3,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  readAutoCheckinSetting,
   readTuiModeSetting,
   readTuiThemeSetting,
+  writeAutoCheckinSetting,
   writeTuiModeSetting,
   writeTuiThemeSetting,
 } from '../../src/host/tui-settings.js';
@@ -100,6 +102,41 @@ describe('TUI mode settings', () => {
     expect(JSON.parse(await readFile(join(dataDir, 'tui', 'tui-settings.json'), 'utf8'))).toEqual({
       tuiMode: 'regular',
     });
+  });
+});
+
+describe('automatic daily check-in setting', () => {
+  it('claims the daily reward by default when nothing is saved', async () => {
+    const dataDir = await temporaryDataDir();
+
+    expect(readAutoCheckinSetting(dataDir)).toBe(true);
+  });
+
+  it('round-trips the preference without dropping the other settings', async () => {
+    const dataDir = await temporaryDataDir();
+
+    writeTuiModeSetting(dataDir, 'fullscreen');
+    writeAutoCheckinSetting(dataDir, false);
+
+    expect(readAutoCheckinSetting(dataDir)).toBe(false);
+    expect(readTuiModeSetting(dataDir)).toBe('fullscreen');
+
+    writeAutoCheckinSetting(dataDir, true);
+
+    expect(readAutoCheckinSetting(dataDir)).toBe(true);
+    expect(readTuiModeSetting(dataDir)).toBe('fullscreen');
+  });
+
+  it('ignores a malformed saved value instead of failing startup', async () => {
+    const dataDir = await temporaryDataDir();
+    await mkdir(join(dataDir, 'tui'), { recursive: true });
+    await writeFile(
+      join(dataDir, 'tui', 'tui-settings.json'),
+      JSON.stringify({ autoCheckin: 'no' }),
+      'utf8',
+    );
+
+    expect(readAutoCheckinSetting(dataDir)).toBe(true);
   });
 });
 
