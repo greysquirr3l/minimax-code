@@ -82,8 +82,14 @@ import {
 } from '@mavis/config';
 import { markLoginRestartHandoff } from './login-restart-handoff.js';
 import {
+  autoCheckinAnnouncement,
+  runAutoDailyCheckin,
+} from '../checkin/auto-checkin.js';
+import {
+  readAutoCheckinSetting,
   readTuiModeSetting,
   readTuiThemeSetting,
+  writeAutoCheckinSetting,
   writeTuiModeSetting,
   writeTuiThemeSetting,
 } from '../host/tui-settings.js';
@@ -132,7 +138,10 @@ export interface LaunchTuiOptions {
   systemPromptOverrides?: SystemPromptOverrides;
 }
 
-type LaunchApp = Pick<TuiApp, 'ready' | 'firstFrame' | 'start' | 'stop' | 'stopped' | 'submit'> & {
+type LaunchApp = Pick<
+  TuiApp,
+  'ready' | 'firstFrame' | 'start' | 'stop' | 'stopped' | 'submit' | 'appendStartupNotice'
+> & {
   readonly editor?: Pick<TuiApp['editor'], 'disableSubmit'>;
   readonly setStartupStatus?: TuiApp['setStartupStatus'];
   readonly controller?: Pick<TuiApp['controller'], 'snapshot'> &
@@ -190,6 +199,8 @@ export interface LaunchTuiDependencies {
   writeTuiMode?: typeof writeTuiModeSetting;
   readTuiTheme?: typeof readTuiThemeSetting;
   writeTuiTheme?: typeof writeTuiThemeSetting;
+  readAutoCheckin?: typeof readAutoCheckinSetting;
+  writeAutoCheckin?: typeof writeAutoCheckinSetting;
   createSharedAuthSession?: typeof createMcodeSharedAuthSession;
   createAuthApplication?: typeof createDefaultMcodeAuthApplication;
 }
@@ -500,6 +511,9 @@ export async function launchTui(
         persistTheme: (value) =>
           (dependencies.writeTuiTheme ?? writeTuiThemeSetting)(dataDir, value),
         persistStatusLineItems: (items) => writeTuiStatusLineSetting(dataDir, items),
+        readAutoCheckin: () => (dependencies.readAutoCheckin ?? readAutoCheckinSetting)(dataDir),
+        writeAutoCheckin: (enabled: boolean) =>
+          (dependencies.writeAutoCheckin ?? writeAutoCheckinSetting)(dataDir, enabled),
         externalEditorCommand: options.externalEditorCommand,
         observability,
         incidentReporter,
@@ -631,6 +645,8 @@ export async function launchTui(
         durationMs: performance.now() - runtimeStartedAt,
       });
       await app.ready;
+      // The daily reward is claimed once, on its own, when the session opens.
+      void claimDailyReward(app, runtime.adapter, dataDir, dependencies);
       initialStateReady = await prepareInitialTuiState(
         app,
         observability,
@@ -1058,6 +1074,35 @@ export function formatTuiSessionHint(sessionId: string): string | undefined {
   const normalized = sessionId.trim();
   if (!/^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/u.test(normalized)) return undefined;
   return `\nContinue this session with:\n  mcode --session ${normalized}\n`;
+}
+
+/**
+ * Claims the daily MiniMax reward when the session opens.
+ *
+ * The reward is free to take, so the host takes it: the user should not have to remember
+ * to check in. It never asks for a sign-in, it reports only a claim that won points, and a
+ * startup network problem never holds the TUI hostage.
+ */
+async function claimDailyReward(
+  app: LaunchApp,
+  runtime: TuiRuntime,
+  dataDir: string,
+  dependencies: LaunchTuiDependencies,
+): Promise<void> {
+  try {
+    const decision = await runAutoDailyCheckin({
+      enabled: (dependencies.readAutoCheckin ?? readAutoCheckinSetting)(dataDir),
+      hasManagedAccountLogin: async () => {
+        const account = await runtime.getAccountStatus(undefined, { forceRefresh: true });
+        return account.managedTokenPresent === true;
+      },
+      run: () => runtime.runDailyCheckin(),
+    });
+    const announcement = autoCheckinAnnouncement(decision);
+    if (announcement) app.appendStartupNotice(announcement);
+  } catch {
+    // A startup problem must never hold the TUI hostage.
+  }
 }
 
 async function prepareInitialTuiState(

@@ -15573,6 +15573,102 @@ describe("interactive CLI model startup", () => {
   );
 });
 
+describe("automatic daily check-in", () => {
+  function launch(
+    runtime: ReturnType<typeof createRuntime>,
+    options: { readonly dataDir: string; readonly terminal: FakeTerminal },
+    dependencies: {
+      readonly readAutoCheckin?: () => boolean;
+    } = {},
+  ): {
+    readonly running: Promise<void>;
+    readonly app: () => ReturnType<typeof createTuiApp> | undefined;
+  } {
+    let app: ReturnType<typeof createTuiApp> | undefined;
+    const running = launchTui(
+      { version: "0.8.5", dataDir: options.dataDir, terminal: options.terminal, workspaceDir: "/workspace" },
+      {
+        createObservability,
+        readTelemetryEnabled: () => false,
+        installProcessGuards: () => () => undefined,
+        loadRuntimeLifecycle: async () => ({
+          createTuiRuntime: async () => ({ adapter: runtime }) as never,
+          shutdownTuiRuntime: async () => false,
+        }),
+        loadUpdateApplication: async () =>
+          ({ inspect: async () => ({ status: "up-to-date" }) }) as never,
+        createApp: (appOptions) => {
+          app = createTuiApp({ ...appOptions, productFeatures: { queue: false } });
+          return app;
+        },
+        writeExitMessage: () => undefined,
+        ...(dependencies.readAutoCheckin
+          ? { readAutoCheckin: dependencies.readAutoCheckin }
+          : {}),
+      },
+    );
+    return { running, app: () => app };
+  }
+
+  it("claims the daily MiniMax reward when the session opens", async () => {
+    const dataDir = await mkdtemp(join(tmpdir(), "mcode-auto-checkin-"));
+    const terminal = new FakeTerminal();
+    const runtime = createRuntime();
+    const session = launch(runtime, { dataDir, terminal });
+    try {
+      await vi.waitFor(() => expect(runtime.runDailyCheckin).toHaveBeenCalledOnce());
+      await vi.waitFor(() =>
+        expect(session.app()?.transcript.snapshot()).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({
+              content: expect.stringContaining("Checked in: Cycle day 2, +20 Credits"),
+            }),
+          ]),
+        ),
+      );
+    } finally {
+      await session.app()?.stop();
+      await session.running;
+      await rm(dataDir, { recursive: true, force: true });
+    }
+  });
+
+  it("leaves the reward alone when the user turned the check-in off", async () => {
+    const dataDir = await mkdtemp(join(tmpdir(), "mcode-auto-checkin-off-"));
+    const terminal = new FakeTerminal();
+    const runtime = createRuntime();
+    const session = launch(runtime, { dataDir, terminal }, { readAutoCheckin: () => false });
+    try {
+      await vi.waitFor(() => expect(session.app()?.editor.disableSubmit).toBe(false));
+      expect(runtime.runDailyCheckin).not.toHaveBeenCalled();
+    } finally {
+      await session.app()?.stop();
+      await session.running;
+      await rm(dataDir, { recursive: true, force: true });
+    }
+  });
+
+  it("leaves the reward alone for a signed-out host", async () => {
+    const dataDir = await mkdtemp(join(tmpdir(), "mcode-auto-checkin-signed-out-"));
+    const terminal = new FakeTerminal();
+    const runtime = createRuntime();
+    vi.mocked(runtime.getAccountStatus).mockResolvedValue({
+      status: "needs-login",
+      managedTokenPresent: false,
+      warnings: [],
+    } as never);
+    const session = launch(runtime, { dataDir, terminal });
+    try {
+      await vi.waitFor(() => expect(session.app()?.editor.disableSubmit).toBe(false));
+      expect(runtime.runDailyCheckin).not.toHaveBeenCalled();
+    } finally {
+      await session.app()?.stop();
+      await session.running;
+      await rm(dataDir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("interactive model argument contract", () => {
   function program() {
     const launch = vi.fn(async () => undefined);

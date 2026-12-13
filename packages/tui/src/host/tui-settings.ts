@@ -9,6 +9,7 @@ const THEME_ID = /^[a-z0-9][a-z0-9._-]{0,63}$/iu;
 interface TuiSettingsDocument {
   readonly tuiMode?: unknown;
   readonly theme?: unknown;
+  readonly autoCheckin?: unknown;
 }
 
 function settingsPath(dataDir: string): string {
@@ -38,6 +39,7 @@ function writeDocument(dataDir: string, patch: TuiSettingsDocument): void {
   const next: Record<string, unknown> = { ...readDocument(dataDir), ...patch };
   if (next.tuiMode === undefined) delete next.tuiMode;
   if (next.theme === undefined) delete next.theme;
+  if (next.autoCheckin === undefined) delete next.autoCheckin;
   const temporaryPath = path.join(directory, `.tui-settings.json.${process.pid}.${Date.now()}.tmp`);
   writeFileSync(temporaryPath, `${JSON.stringify(next, null, 2)}\n`, {
     encoding: 'utf8',
@@ -52,6 +54,19 @@ export function readTuiModeSetting(dataDir: string): TuiMode {
 
 export function writeTuiModeSetting(dataDir: string, mode: TuiMode): void {
   writeDocument(dataDir, { tuiMode: mode });
+}
+
+/**
+ * Whether the TUI claims the daily MiniMax reward on its own at startup. Absent means on:
+ * the reward is free to take, and the user can turn the automatic claim off in /settings.
+ */
+export function readAutoCheckinSetting(dataDir: string): boolean {
+  return readDocument(dataDir).autoCheckin !== false;
+}
+
+export function writeAutoCheckinSetting(dataDir: string, enabled: boolean): boolean {
+  writeDocument(dataDir, { autoCheckin: enabled });
+  return enabled;
 }
 
 /**

@@ -127,6 +127,11 @@ export interface TuiCommandFlowOptions {
   readonly showStatusLine?: () => void;
   readonly showTheme?: () => void;
   readonly persistTuiMode?: (mode: TuiMode) => void;
+  /** The automatic daily check-in preference, owned by the TUI host. */
+  readonly dailyCheckinSetting?: {
+    read(): boolean | Promise<boolean>;
+    write(enabled: boolean): boolean | Promise<boolean>;
+  };
   readonly queueEnabled: boolean;
   /** False in a package that does not ship the advisor; `/advisor` is then unavailable. */
   readonly advisorAvailable?: boolean;
@@ -1812,6 +1817,18 @@ export class TuiCommandFlow {
         write: async (enabled) => project(await advisor.write(enabled)),
         describeFailure: (action) =>
           `Couldn't ${action === 'read' ? 'read' : 'save'} advisor.enabled. Check config.yaml, then retry.`,
+      });
+    }
+    const dailyCheckin = this.options.dailyCheckinSetting;
+    if (dailyCheckin) {
+      switches.push({
+        id: 'daily-checkin',
+        label: 'Daily check-in',
+        description: 'Claim the daily MiniMax reward when a session starts.',
+        read: async () => ({ enabled: await dailyCheckin.read() }),
+        write: async (enabled) => ({ enabled: await dailyCheckin.write(enabled) }),
+        describeFailure: (action) =>
+          `Couldn't ${action === 'read' ? 'read' : 'save'} this setting. Check the MCode data directory permissions, then retry /settings.`,
       });
     }
     const ptc = this.options.ptcSetting;
