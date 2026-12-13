@@ -679,6 +679,44 @@ export class TuiRuntimeAdapter implements TuiRuntime {
   upsertMiniMaxApiKey(input: { apiKey: string; saveAndUse?: boolean }) {
     return this.productAccess.upsertMiniMaxApiKey(input);
   }
+  listProviderApiKeys(providerId: string) {
+    return this.productAccess.listProviderApiKeys(providerId);
+  }
+  addProviderApiKey(input: {
+    providerId: string;
+    apiKey: string;
+    name?: string;
+    enabled?: boolean;
+  }) {
+    return this.productAccess.addProviderApiKey(input);
+  }
+  removeProviderApiKey(input: { providerId: string; keyId: string }) {
+    return this.productAccess.removeProviderApiKey(input);
+  }
+  setProviderApiKeyEnabled(input: {
+    providerId: string;
+    keyId: string;
+    enabled: boolean;
+  }) {
+    return this.productAccess.setProviderApiKeyEnabled(input);
+  }
+  setProviderApiKeyName(input: {
+    providerId: string;
+    keyId: string;
+    name?: string;
+  }) {
+    return this.productAccess.setProviderApiKeyName(input);
+  }
+  testProviderApiKey(input: {
+    providerId: string;
+    keyId: string;
+    modelId?: string;
+  }) {
+    return this.productAccess.testProviderApiKey(input);
+  }
+  unrestProviderApiKey(input: { providerId: string; keyId: string }) {
+    return this.productAccess.unrestProviderApiKey(input);
+  }
   createUserModelProvider(
     input: import("../provider/contract.js").McodeCreateProviderInput,
   ) {

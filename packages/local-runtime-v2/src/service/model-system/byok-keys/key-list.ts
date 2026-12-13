@@ -5,6 +5,7 @@ import {
   LocalModelProviderError,
   type ApiKeyDraftView,
   type LocalCustomProviderConfig,
+  type LocalMinimaxApiConfig,
 } from '../contracts.js';
 import { assertValidRawApiKey } from '../management/service-input.js';
 import { maskSecret } from '../secret.js';
@@ -24,6 +25,21 @@ export interface StoredApiKey {
 
 const BYOK_API_KEY_LIMIT = 200;
 const NAME_LIMIT = 64;
+
+/**
+ * Where a provider keeps its keys: the single `apiKey` and the optional `apiKeys` list. A
+ * custom provider keeps them under `options`; the MiniMax API route keeps them at the top.
+ */
+export interface ApiKeyHolder {
+  readonly apiKey?: unknown;
+  readonly apiKeys?: unknown;
+}
+
+/** The mutable form of {@link ApiKeyHolder}: what a key list is written into. */
+export interface MutableApiKeyHolder {
+  apiKey?: unknown;
+  apiKeys?: unknown;
+}
 
 /** `k_` and the first 10 hex characters of the key value's derived digest. @internal */
 export function apiKeyId(key: string): string {
@@ -50,10 +66,18 @@ function readName(value: unknown): string | undefined {
 
 /** The provider's keys. Malformed entries are skipped; duplicates keep their first place. */
 export function readApiKeys(provider: LocalCustomProviderConfig | undefined): StoredApiKey[] {
-  const listed = readListedKeys(provider?.options?.apiKeys);
+  return readHolderApiKeys(provider?.options);
+}
+
+/** The MiniMax API route's keys, stored beside `apiKey` rather than under `options`. */
+export function readMinimaxApiKeys(config: LocalMinimaxApiConfig | undefined): StoredApiKey[] {
+  return readHolderApiKeys(config);
+}
+
+export function readHolderApiKeys(holder: ApiKeyHolder | undefined): StoredApiKey[] {
+  const listed = readListedKeys(holder?.apiKeys);
   if (listed.length > 0) return listed;
-  const single =
-    typeof provider?.options?.apiKey === 'string' ? provider.options.apiKey.trim() : '';
+  const single = typeof holder?.apiKey === 'string' ? holder.apiKey.trim() : '';
   return single ? [{ id: apiKeyId(single), key: single, enabled: true }] : [];
 }
 
@@ -83,10 +107,19 @@ export function enabledApiKeys(provider: LocalCustomProviderConfig | undefined):
   return readApiKeys(provider).filter((key) => key.enabled);
 }
 
+/** The MiniMax API route's enabled keys, in the order they are tried. */
+export function enabledMinimaxApiKeys(config: LocalMinimaxApiConfig | undefined): StoredApiKey[] {
+  return readMinimaxApiKeys(config).filter((key) => key.enabled);
+}
+
 /** The stored key value for a request, `${VAR}` resolved; throws on a broken reference. */
-export function resolveApiKeyValue(key: StoredApiKey, provider: string): string | undefined {
+export function resolveApiKeyValue(
+  key: StoredApiKey,
+  provider: string,
+  field = 'custom_provider options.apiKeys',
+): string | undefined {
   return resolveProviderCredential({
-    field: 'custom_provider options.apiKeys',
+    field,
     provider,
     value: key.key,
   });
@@ -167,7 +200,7 @@ export function replaceFirstApiKey(
  * first enabled key.
  */
 export function writeApiKeys(
-  options: Record<string, unknown>,
+  options: MutableApiKeyHolder,
   keys: readonly StoredApiKey[],
 ): void {
   const first = keys.find((key) => key.enabled);

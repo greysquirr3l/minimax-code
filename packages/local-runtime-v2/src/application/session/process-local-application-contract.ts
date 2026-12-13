@@ -367,6 +367,40 @@ export interface LocalRuntimeApplication {
     delete(input: { providerId: string }): Promise<void>;
     testProvider(input: { providerId: string }): Promise<unknown>;
     testModel(input: { providerId: string; modelId: string }): Promise<unknown>;
+    /**
+     * The keys of a provider, in the order the calls try them. A custom provider and the
+     * MiniMax API route are both addressed by their provider id.
+     */
+    listApiKeys(input: { providerId: string }): Promise<readonly Record<string, unknown>[]>;
+    addApiKey(input: {
+      providerId: string;
+      apiKey: string;
+      name?: string;
+      enabled?: boolean;
+    }): Promise<readonly Record<string, unknown>[]>;
+    removeApiKey(input: {
+      providerId: string;
+      keyId: string;
+    }): Promise<readonly Record<string, unknown>[]>;
+    setApiKeyEnabled(input: {
+      providerId: string;
+      keyId: string;
+      enabled: boolean;
+    }): Promise<readonly Record<string, unknown>[]>;
+    setApiKeyName(input: {
+      providerId: string;
+      keyId: string;
+      name?: string;
+    }): Promise<readonly Record<string, unknown>[]>;
+    testApiKey(input: {
+      providerId: string;
+      keyId: string;
+      modelId?: string;
+    }): Promise<Record<string, unknown>>;
+    unrestApiKey(input: {
+      providerId: string;
+      keyId: string;
+    }): Promise<Record<string, unknown>>;
   };
 }
 

@@ -10,7 +10,11 @@ import {
 import { modelCacheStatusFor, type ModelCacheStatusEntry } from '../catalog/model-cache.js';
 import { buildMinimaxProviderView, type ModelProviderView } from '../catalog/provider-views.js';
 import { ModelProviderServiceContext } from './service-context.js';
-import { LocalModelProviderError } from '../contracts.js';
+import {
+  LocalModelProviderError,
+  type ApiKeyView,
+  type LocalMinimaxApiConfig,
+} from '../contracts.js';
 import {
   asLocalModelProviderError,
   contextChangedError,
@@ -19,6 +23,17 @@ import {
   requireCacheStatusView,
 } from './service-helpers.js';
 import { assertValidRawApiKey } from './service-input.js';
+import {
+  apiKeyId,
+  maskApiKey,
+  readMinimaxApiKeys,
+  replaceFirstApiKey,
+  writeApiKeys,
+  type StoredApiKey,
+} from '../byok-keys/key-list.js';
+import { apiKeyView } from '../byok-keys/key-view.js';
+import { sharedByokKeyPool } from '../byok-keys/key-pool.js';
+import { customProviderViewOptions } from './service-helpers.js';
 
 interface MinimaxContextUpdateInput {
   modelId: string;
@@ -38,18 +53,41 @@ export function getMinimaxApiKeyStatus(context: ModelProviderServiceContext): {
   hasApiKey: boolean;
   maskedApiKey?: string;
   cachedStatus?: ModelCacheStatusView;
+  apiKeys?: ApiKeyView[];
 } {
+  const keys = readMinimaxApiKeys(context.deps.configGetter().minimax_api);
+  const pool = context.deps.byokKeyPool ?? sharedByokKeyPool();
+  if (keys.length > 0) {
+    const first = keys.find((key) => key.enabled);
+    return {
+      hasApiKey: Boolean(first),
+      ...(first ? { maskedApiKey: maskApiKey(first) } : {}),
+      apiKeys: keys.map((key) => apiKeyView(pool, MINIMAX_API_PROVIDER_ID, key)),
+      ...(minimaxCachedStatus(context, first) ?? {}),
+    };
+  }
   const apiKey = probeProviderCredential({
     field: 'minimax_api.apiKey',
     provider: 'minimax_api',
     value: context.deps.configGetter().minimax_api?.apiKey,
   }).secret;
   if (!apiKey) return { hasApiKey: false };
-  const cache = context.deps.cache.load();
-  const target = context.resolveTestTarget(MINIMAX_API_PROVIDER_ID, undefined);
   return {
     hasApiKey: true,
     maskedApiKey: maskSecret(apiKey),
+    ...(minimaxCachedStatus(context, undefined) ?? {}),
+  };
+}
+
+/** The cached connection status of the route; only a configured route has one. */
+function minimaxCachedStatus(
+  context: ModelProviderServiceContext,
+  first: StoredApiKey | undefined,
+): { cachedStatus?: ModelCacheStatusView } | undefined {
+  if (!first) return undefined;
+  const cache = context.deps.cache.load();
+  const target = context.resolveTestTarget(MINIMAX_API_PROVIDER_ID, undefined);
+  return {
     cachedStatus: cacheStatusView(
       modelCacheStatusFor(
         cache,
@@ -259,7 +297,10 @@ function minimaxContextUpdateSelection(
 
 export async function deleteMinimaxApiKey(context: ModelProviderServiceContext): Promise<void> {
   await context.deps.updateByokConfig((draft) => {
-    if (draft.minimax_api) delete draft.minimax_api.apiKey;
+    if (draft.minimax_api) {
+      delete draft.minimax_api.apiKey;
+      delete draft.minimax_api.apiKeys;
+    }
     if (draft.minimaxModelSource === 'minimax_api_key') draft.minimaxModelSource = 'token_plan';
   });
   try {
@@ -275,8 +316,21 @@ export async function upsertMinimaxApiKey(
 ): Promise<ModelProviderView> {
   const apiKey = assertValidRawApiKey(input.apiKey);
   await context.deps.updateByokConfig((draft) => {
-    draft.minimax_api = { ...(draft.minimax_api ?? {}), apiKey };
+    // A single-key write replaces the first key and keeps the rest, so an older client never
+    // wipes keys it cannot see.
+    const current = readMinimaxApiKeys(draft.minimax_api as LocalMinimaxApiConfig | undefined);
+    const next: StoredApiKey[] =
+      current.length > 0
+        ? replaceFirstApiKey(current, apiKey)
+        : [{ id: apiKeyId(apiKey), key: apiKey, enabled: true }];
+    const holder = { ...((draft.minimax_api ?? {}) as Record<string, unknown>) };
+    writeApiKeys(holder, next);
+    draft.minimax_api = holder;
     if (input.saveAndUse) draft.minimaxModelSource = 'minimax_api_key';
   });
-  return buildMinimaxProviderView(context.deps.configGetter(), context.deps.cache.load());
+  return buildMinimaxProviderView(
+    context.deps.configGetter(),
+    context.deps.cache.load(),
+    customProviderViewOptions(context.deps),
+  );
 }

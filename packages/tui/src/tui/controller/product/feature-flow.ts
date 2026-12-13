@@ -984,6 +984,22 @@ export class TuiFeatureFlow {
         }
       },
       onSetMiniMaxApiKey: (apiKey) => this.providerApplication.setMiniMaxApiKey(apiKey),
+      onListApiKeys: (providerId) => this.providerApplication.listApiKeys(providerId),
+      onAddApiKey: async (input) => {
+        await this.providerApplication.addApiKey(input);
+      },
+      onRemoveApiKey: async (input) => {
+        await this.providerApplication.removeApiKey(input);
+      },
+      onSetApiKeyEnabled: async (input) => {
+        await this.providerApplication.setApiKeyEnabled(input);
+      },
+      onRenameApiKey: async (input) => {
+        await this.providerApplication.setApiKeyName(input);
+      },
+      onTestApiKey: async (input) => {
+        await this.providerApplication.testApiKey(input);
+      },
       onSetMiniMaxSource: (source) =>
         this.providerApplication.setMiniMaxSource(source).then(() => undefined),
       ...(this.options.onStartMiniMaxLogin

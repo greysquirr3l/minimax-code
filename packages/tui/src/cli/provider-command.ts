@@ -1,5 +1,9 @@
 import { McodeProviderApplication } from '../provider/application.js';
-import type { McodeProviderApiFormat, McodeProviderSnapshot } from '../provider/contract.js';
+import type {
+  McodeProviderApiFormat,
+  McodeProviderApiKey,
+  McodeProviderSnapshot,
+} from '../provider/contract.js';
 import { prepareTuiDataDir } from '../runtime/data-dir.js';
 import { createTuiRuntime, shutdownTuiRuntime } from '../runtime/lifecycle.js';
 import { formatTuiActionFailure } from '../user-facing-failure.js';
@@ -26,7 +30,34 @@ export type McodeProviderCliRequest =
       readonly json?: boolean;
     }
   | { readonly action: 'set-minimax-key'; readonly apiKeyEnv?: string }
-  | { readonly action: 'use'; readonly source: 'token_plan' | 'minimax_api_key' };
+  | { readonly action: 'use'; readonly source: 'token_plan' | 'minimax_api_key' }
+  | { readonly action: 'keys'; readonly providerId: string; readonly json?: boolean }
+  | {
+      readonly action: 'key-add';
+      readonly providerId: string;
+      readonly apiKeyEnv?: string;
+      readonly name?: string;
+      readonly disabled?: boolean;
+    }
+  | { readonly action: 'key-remove'; readonly providerId: string; readonly keyId: string }
+  | {
+      readonly action: 'key-enabled';
+      readonly providerId: string;
+      readonly keyId: string;
+      readonly enabled: boolean;
+    }
+  | {
+      readonly action: 'key-rename';
+      readonly providerId: string;
+      readonly keyId: string;
+      readonly name: string;
+    }
+  | {
+      readonly action: 'key-test';
+      readonly providerId: string;
+      readonly keyId: string;
+      readonly modelId?: string;
+    };
 
 interface McodeProviderCommandContext {
   readonly application: McodeProviderApplication;
@@ -147,6 +178,61 @@ export async function runMcodeProviderCommand(
       await context.application.setMiniMaxApiKey(apiKey);
       return 'MiniMax API Key saved and selected.';
     }
+    if (request.action === 'keys') {
+      const keys = await context.application.listApiKeys(request.providerId);
+      return request.json ? JSON.stringify(keys, null, 2) : formatApiKeys(keys);
+    }
+    if (request.action === 'key-add') {
+      const envName = request.apiKeyEnv?.trim() || 'MCODE_PROVIDER_API_KEY';
+      const apiKey = (options.environment ?? process.env)[envName]?.trim();
+      if (!apiKey) {
+        throw new Error(
+          `Provider API key is missing. Set ${envName} or pass --api-key-env <name>.`,
+        );
+      }
+      const keys = await context.application.addApiKey({
+        providerId: request.providerId,
+        apiKey,
+        ...(request.name?.trim() ? { name: request.name.trim() } : {}),
+        ...(request.disabled ? { enabled: false } : {}),
+      });
+      return `API key added to ${request.providerId}: ${keys.length} key${keys.length === 1 ? '' : 's'}.`;
+    }
+    if (request.action === 'key-remove') {
+      const keys = await context.application.removeApiKey({
+        providerId: request.providerId,
+        keyId: request.keyId,
+      });
+      return `API key removed from ${request.providerId}: ${keys.length} key${keys.length === 1 ? '' : 's'} left.`;
+    }
+    if (request.action === 'key-enabled') {
+      const keys = await context.application.setApiKeyEnabled({
+        providerId: request.providerId,
+        keyId: request.keyId,
+        enabled: request.enabled,
+      });
+      return `API key ${request.enabled ? 'enabled' : 'disabled'} for ${request.providerId}: ${keys.length} key${keys.length === 1 ? '' : 's'}.`;
+    }
+    if (request.action === 'key-rename') {
+      const keys = await context.application.setApiKeyName({
+        providerId: request.providerId,
+        keyId: request.keyId,
+        name: request.name,
+      });
+      return `API key renamed for ${request.providerId}: ${keys.length} key${keys.length === 1 ? '' : 's'}.`;
+    }
+    if (request.action === 'key-test') {
+      const key = await context.application.testApiKey({
+        providerId: request.providerId,
+        keyId: request.keyId,
+        ...(request.modelId ? { modelId: request.modelId } : {}),
+      });
+      const probe = key.lastProbe;
+      if (!probe) return 'API key tested; no result was recorded.';
+      return probe.ok
+        ? `API key works: ${key.name ?? key.masked}${probe.ms === undefined ? '' : ` (${probe.ms}ms)`}`
+        : `API key failed: ${key.name ?? key.masked}${probe.status ? ` (HTTP ${probe.status})` : ''}${probe.error ? ` - ${probe.error}` : ''}`;
+    }
     await context.application.setMiniMaxSource(request.source);
     return request.source === 'token_plan' ? 'Using MiniMax Token Plan.' : 'Using MiniMax API Key.';
   } finally {
@@ -172,6 +258,27 @@ async function createProviderCommandContext(
       await shutdownTuiRuntime(runtime);
     },
   };
+}
+
+/** One key per line: its id, its label, whether it is used, and what the runtime knows of it. */
+function formatApiKeys(keys: readonly McodeProviderApiKey[]): string {
+  if (keys.length === 0) return 'No API keys.';
+  return keys
+    .map((key) => {
+      const label = key.name ?? key.masked;
+      const state = key.enabled ? 'enabled' : 'disabled';
+      const rest =
+        key.rest && key.rest.until > Date.now()
+          ? ` resting until ${new Date(key.rest.until).toISOString()}`
+          : '';
+      const probe = key.lastProbe
+        ? key.lastProbe.ok
+          ? ' last test ok'
+          : ` last test failed${key.lastProbe.status ? ` (HTTP ${key.lastProbe.status})` : ''}`
+        : '';
+      return `${key.id}\t${label}\t${state}${rest}${probe}`;
+    })
+    .join('\n');
 }
 
 function formatSnapshot(snapshot: McodeProviderSnapshot, json: boolean): string {

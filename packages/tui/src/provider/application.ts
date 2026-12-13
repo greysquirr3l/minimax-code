@@ -5,6 +5,7 @@ import type {
   McodeCreateProviderInput,
   McodeDiscoverProviderModelsInput,
   McodeMiniMaxModelSource,
+  McodeProviderApiKey,
   McodeProviderRuntimePort,
   McodeSaveProviderCandidateInput,
   McodeSaveProviderCandidateResult,
@@ -54,6 +55,7 @@ export class McodeProviderApplication {
           readOnly: false,
           hasApiKey: minimaxStatus.hasApiKey,
           ...(minimaxStatus.maskedApiKey ? { maskedApiKey: minimaxStatus.maskedApiKey } : {}),
+          ...(minimaxStatus.apiKeys ? { apiKeys: minimaxStatus.apiKeys } : {}),
           ...(minimaxStatus.cachedStatus ? { status: minimaxStatus.cachedStatus } : {}),
           models: [],
         },
@@ -151,6 +153,64 @@ export class McodeProviderApplication {
       ? this.port.testUserModel(providerId, modelId)
       : this.port.testUserModelProvider(providerId);
   }
+
+  /** The keys of a provider, in the order the calls try them. */
+  listApiKeys(providerId: string): Promise<readonly McodeProviderApiKey[]> {
+    return this.port.listProviderApiKeys(providerId);
+  }
+
+  /** Adds a key to a provider's list. */
+  addApiKey(input: {
+    providerId: string;
+    apiKey: string;
+    name?: string;
+    enabled?: boolean;
+  }): Promise<readonly McodeProviderApiKey[]> {
+    return this.port.addProviderApiKey(input);
+  }
+
+  /** Removes a key from a provider's list. */
+  removeApiKey(input: {
+    providerId: string;
+    keyId: string;
+  }): Promise<readonly McodeProviderApiKey[]> {
+    return this.port.removeProviderApiKey(input);
+  }
+
+  /** Enables or disables a key of a provider. */
+  setApiKeyEnabled(input: {
+    providerId: string;
+    keyId: string;
+    enabled: boolean;
+  }): Promise<readonly McodeProviderApiKey[]> {
+    return this.port.setProviderApiKeyEnabled(input);
+  }
+
+  /** Renames a key of a provider. */
+  setApiKeyName(input: {
+    providerId: string;
+    keyId: string;
+    name?: string;
+  }): Promise<readonly McodeProviderApiKey[]> {
+    return this.port.setProviderApiKeyName(input);
+  }
+
+  /** Tests one key of a provider and remembers only its latest result. */
+  testApiKey(input: {
+    providerId: string;
+    keyId: string;
+    modelId?: string;
+  }): Promise<McodeProviderApiKey> {
+    return this.port.testProviderApiKey(input);
+  }
+
+  /** "Retry now": the key's rest and its latest test are cleared. */
+  unrestApiKey(input: {
+    providerId: string;
+    keyId: string;
+  }): Promise<McodeProviderApiKey> {
+    return this.port.unrestProviderApiKey(input);
+  }
 }
 
 function normalizeCodexOAuthProvider(status: McodeCodexOAuthStatus): McodeProviderView {
@@ -190,7 +250,7 @@ function normalizeCustomProvider(provider: McodeRuntimeProviderView): McodeProvi
     ...(provider.baseUrl ? { baseUrl: provider.baseUrl } : {}),
     hasApiKey: Boolean(provider.hasApiKey),
     ...(provider.maskedApiKey ? { maskedApiKey: provider.maskedApiKey } : {}),
-    ...(provider.apiKeys && provider.apiKeys.length > 1
+    ...(provider.apiKeys
       ? {
           apiKeys: provider.apiKeys.map((key) => ({
             id: key.id,
@@ -198,6 +258,7 @@ function normalizeCustomProvider(provider: McodeRuntimeProviderView): McodeProvi
             masked: key.masked,
             enabled: key.enabled,
             ...(key.rest ? { rest: { reason: key.rest.reason, until: key.rest.until } } : {}),
+            ...(key.lastProbe ? { lastProbe: key.lastProbe } : {}),
           })),
         }
       : {}),

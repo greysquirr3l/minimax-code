@@ -120,6 +120,13 @@ describe('LocalModelProviderService context', () => {
     expect(harness.service.getMinimaxApiKeyStatus()).toEqual({
       hasApiKey: true,
       maskedApiKey: `${MINIMAX_KEY.slice(0, 4)}****${MINIMAX_KEY.slice(-4)}`,
+      apiKeys: [
+        {
+          id: expect.any(String),
+          masked: `${MINIMAX_KEY.slice(0, 4)}****${MINIMAX_KEY.slice(-4)}`,
+          enabled: true,
+        },
+      ],
     });
     expect(JSON.stringify(harness.service.listEffectiveProviders())).not.toContain(MINIMAX_KEY);
     expect(harness.selectModel).not.toHaveBeenCalled();

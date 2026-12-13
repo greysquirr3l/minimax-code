@@ -347,6 +347,88 @@ export function createTuiProgram(options: CreateTuiProgramOptions): Command {
       }),
     );
 
+  provider
+    .command('keys')
+    .description('List the API keys of a provider')
+    .argument('<provider-id>', 'provider id, e.g. minimax_api or custom_provider:<id>')
+    .option('--json', 'print a JSON document')
+    .action((providerId: string, commandOptions: { json?: boolean }) =>
+      runProvider({ action: 'keys', providerId, json: commandOptions.json }),
+    );
+
+  provider
+    .command('key-add')
+    .description('Add an API key to a provider')
+    .argument('<provider-id>', 'provider id, e.g. minimax_api or custom_provider:<id>')
+    .option('--api-key-env <name>', 'environment variable containing the API key')
+    .option('--name <name>', 'label for the key')
+    .option('--disabled', 'add the key without using it')
+    .action(
+      (
+        providerId: string,
+        commandOptions: { apiKeyEnv?: string; name?: string; disabled?: boolean },
+      ) =>
+        runProvider({
+          action: 'key-add',
+          providerId,
+          apiKeyEnv: commandOptions.apiKeyEnv,
+          name: commandOptions.name,
+          disabled: commandOptions.disabled,
+        }),
+    );
+
+  provider
+    .command('key-remove')
+    .description('Remove an API key from a provider')
+    .argument('<provider-id>', 'provider id, e.g. minimax_api or custom_provider:<id>')
+    .argument('<key-id>', 'key id, as shown by "provider keys"')
+    .action((providerId: string, keyId: string) =>
+      runProvider({ action: 'key-remove', providerId, keyId }),
+    );
+
+  provider
+    .command('key-enable')
+    .description('Enable an API key of a provider')
+    .argument('<provider-id>', 'provider id, e.g. minimax_api or custom_provider:<id>')
+    .argument('<key-id>', 'key id, as shown by "provider keys"')
+    .action((providerId: string, keyId: string) =>
+      runProvider({ action: 'key-enabled', providerId, keyId, enabled: true }),
+    );
+
+  provider
+    .command('key-disable')
+    .description('Disable an API key of a provider')
+    .argument('<provider-id>', 'provider id, e.g. minimax_api or custom_provider:<id>')
+    .argument('<key-id>', 'key id, as shown by "provider keys"')
+    .action((providerId: string, keyId: string) =>
+      runProvider({ action: 'key-enabled', providerId, keyId, enabled: false }),
+    );
+
+  provider
+    .command('key-rename')
+    .description('Label an API key of a provider')
+    .argument('<provider-id>', 'provider id, e.g. minimax_api or custom_provider:<id>')
+    .argument('<key-id>', 'key id, as shown by "provider keys"')
+    .argument('<name>', 'label for the key')
+    .action((providerId: string, keyId: string, name: string) =>
+      runProvider({ action: 'key-rename', providerId, keyId, name }),
+    );
+
+  provider
+    .command('key-test')
+    .description('Test one API key of a provider')
+    .argument('<provider-id>', 'provider id, e.g. minimax_api or custom_provider:<id>')
+    .argument('<key-id>', 'key id, as shown by "provider keys"')
+    .option('--model <id>', 'test one model')
+    .action((providerId: string, keyId: string, commandOptions: { model?: string }) =>
+      runProvider({
+        action: 'key-test',
+        providerId,
+        keyId,
+        modelId: commandOptions.model,
+      }),
+    );
+
   const plugin = program
     .command('plugin')
     .description('Manage MiniMax Code Plugins')

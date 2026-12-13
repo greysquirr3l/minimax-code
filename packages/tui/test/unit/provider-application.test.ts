@@ -54,10 +54,70 @@ function createPort() {
       success: true,
       status: { state: 'available' },
     })),
+    listProviderApiKeys: vi.fn(async () => [
+      { id: 'k_one', masked: 'sk-****1111', enabled: true },
+      { id: 'k_two', name: 'spare', masked: 'sk-****2222', enabled: false },
+    ]),
+    addProviderApiKey: vi.fn(async () => []),
+    removeProviderApiKey: vi.fn(async () => []),
+    setProviderApiKeyEnabled: vi.fn(async () => []),
+    setProviderApiKeyName: vi.fn(async () => []),
+    testProviderApiKey: vi.fn(async () => ({
+      id: 'k_one',
+      masked: 'sk-****1111',
+      enabled: true,
+    })),
+    unrestProviderApiKey: vi.fn(async () => ({
+      id: 'k_one',
+      masked: 'sk-****1111',
+      enabled: true,
+    })),
   };
 }
 
 describe('McodeProviderApplication', () => {
+  it('lists and manages the keys of a provider', async () => {
+    const port = createPort();
+    const application = new McodeProviderApplication(port);
+
+    const keys = await application.listApiKeys('custom_provider:openai');
+    expect(keys.map((key) => key.id)).toEqual(['k_one', 'k_two']);
+
+    await application.addApiKey({ providerId: 'custom_provider:openai', apiKey: 'sk-new' });
+    expect(port.addProviderApiKey).toHaveBeenCalledWith({
+      providerId: 'custom_provider:openai',
+      apiKey: 'sk-new',
+    });
+
+    await application.setApiKeyEnabled({
+      providerId: 'custom_provider:openai',
+      keyId: 'k_two',
+      enabled: true,
+    });
+    expect(port.setProviderApiKeyEnabled).toHaveBeenCalledWith({
+      providerId: 'custom_provider:openai',
+      keyId: 'k_two',
+      enabled: true,
+    });
+  });
+
+  it('shows the MiniMax API route keys on its row', async () => {
+    const port = createPort();
+    port.getMiniMaxApiKeyStatus.mockResolvedValue({
+      hasApiKey: true,
+      maskedApiKey: 'sk-****5678',
+      apiKeys: [
+        { id: 'k_one', masked: 'sk-****1111', enabled: true },
+        { id: 'k_two', masked: 'sk-****2222', enabled: true },
+      ],
+    });
+    const application = new McodeProviderApplication(port);
+
+    const snapshot = await application.snapshot();
+    const route = snapshot.providers.find((provider) => provider.providerId === 'minimax_api');
+    expect(route?.apiKeys).toHaveLength(2);
+  });
+
   it('exposes a disconnected Codex OAuth row when Runtime makes it visible', async () => {
     const application = new McodeProviderApplication(createPort());
 

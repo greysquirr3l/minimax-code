@@ -8,6 +8,7 @@ import {
   type LocalModelProviderService,
   type ModelFavoritesPreference,
   type ModelSystemOwner,
+  type ApiKeyView,
   type ModelProviderView,
   type UserModelInputView,
 } from '../../service/model-system/index.js';
@@ -184,6 +185,29 @@ export function createProcessLocalApplication(
         const outcome = await options.modelProvider.providers.testModel(providerId, modelId);
         return { success: outcome.ok, status: outcome.status };
       },
+      listApiKeys: async ({ providerId }) =>
+        (await options.modelProvider.providers.listProviderApiKeys({ providerId })).map(
+          toApiKeyRecord,
+        ),
+      addApiKey: async ({ apiKey, ...request }) =>
+        (
+          await options.modelProvider.providers.addProviderApiKey({
+            ...request,
+            key: apiKey,
+          })
+        ).map(toApiKeyRecord),
+      removeApiKey: async (request) =>
+        (await options.modelProvider.providers.removeProviderApiKey(request)).map(toApiKeyRecord),
+      setApiKeyEnabled: async (request) =>
+        (await options.modelProvider.providers.setProviderApiKeyEnabled(request)).map(
+          toApiKeyRecord,
+        ),
+      setApiKeyName: async (request) =>
+        (await options.modelProvider.providers.setProviderApiKeyName(request)).map(toApiKeyRecord),
+      testApiKey: async (request) =>
+        toApiKeyRecord(await options.modelProvider.providers.testProviderApiKey(request)),
+      unrestApiKey: async (request) =>
+        toApiKeyRecord(await options.modelProvider.providers.unrestProviderApiKey(request)),
     },
     workspace: options.workspace,
   };
@@ -206,6 +230,11 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
 
 function toProviderRecord(provider: ModelProviderView): Record<string, unknown> {
   return { ...provider };
+}
+
+/** A key as the contract carries it: never a key value, only its masked form and its state. */
+function toApiKeyRecord(key: ApiKeyView): Record<string, unknown> {
+  return { ...key };
 }
 
 function toUserModelInputs(
